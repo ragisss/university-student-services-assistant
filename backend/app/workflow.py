@@ -4,6 +4,7 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from .generation import generate_grounded_answer
 from .rag import policy_retriever
 from .rules import run_service_tool
 
@@ -41,27 +42,18 @@ def retrieve_node(state: AssistantState) -> dict:
     }
 
 
-def extractive_answer_node(state: AssistantState) -> dict:
-    citations = state.get("citations", [])
-    if not citations:
-        return {
-            "answer": "I could not find a relevant policy passage. Try a more specific question or provide the policy source.",
-            "model": "no-source",
-            "fallback": True,
-        }
-
-    return {
-        "answer": f"The most relevant policy passage says: {citations[0]['snippet']} [1]",
-        "model": "extractive",
-        "fallback": True,
-    }
+def generate_answer_node(state: AssistantState) -> dict:
+    return generate_grounded_answer(
+        state["message"],
+        state.get("citations", []),
+    )
 
 
 _graph_builder = StateGraph(AssistantState)
 _graph_builder.add_node("classify", classify)
 _graph_builder.add_node("service_tool", service_node)
 _graph_builder.add_node("retrieve_policy", retrieve_node)
-_graph_builder.add_node("extractive_answer", extractive_answer_node)
+_graph_builder.add_node("generate_answer", generate_answer_node)
 _graph_builder.add_edge(START, "classify")
 _graph_builder.add_conditional_edges(
     "classify",
@@ -69,8 +61,8 @@ _graph_builder.add_conditional_edges(
     {"service": "service_tool", "policy": "retrieve_policy"},
 )
 _graph_builder.add_edge("service_tool", END)
-_graph_builder.add_edge("retrieve_policy", "extractive_answer")
-_graph_builder.add_edge("extractive_answer", END)
+_graph_builder.add_edge("retrieve_policy", "generate_answer")
+_graph_builder.add_edge("generate_answer", END)
 assistant_graph = _graph_builder.compile()
 
 
