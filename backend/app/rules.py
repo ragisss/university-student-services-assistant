@@ -3,6 +3,8 @@
 import math
 import re
 
+from .database import get_student_profile
+
 
 DEMO_PROFILES = {
     "STU-001": {
@@ -12,6 +14,10 @@ DEMO_PROFILES = {
         "attendance_minimum": 75,
     }
 }
+
+
+def _get_profile(student_id: str) -> dict | None:
+    return get_student_profile(student_id) or DEMO_PROFILES.get(student_id.upper())
 
 
 def _tool_result(answer: str, rule_id: str, title: str, snippet: str) -> dict:
@@ -46,10 +52,10 @@ def _matches_leave_balance(question: str) -> bool:
 
 
 def _leave_balance(student_id: str, question: str) -> dict:
-    profile = DEMO_PROFILES.get(student_id.upper())
+    profile = _get_profile(student_id)
     if profile is None:
         return _tool_result(
-            "Only the synthetic STU-001 profile is available in this demo.",
+            f"No synthetic profile was found for {student_id}. Add the record before checking its leave balance.",
             "rule:leave-balance-v1",
             "Demo leave balance rule",
             "No real student record was queried or changed.",
@@ -74,7 +80,7 @@ def _leave_balance(student_id: str, question: str) -> dict:
         answer,
         "rule:leave-balance-v1",
         "Demo leave balance rule",
-        f"Synthetic STU-001 leave balance: {available} days. No real request is submitted.",
+        f"Synthetic {student_id.upper()} leave balance: {available} days. No real request is submitted.",
     )
 
 
@@ -97,7 +103,7 @@ def _matches_attendance_calculation(question: str) -> bool:
 
 
 def _attendance_calculation(student_id: str, question: str) -> dict:
-    profile = DEMO_PROFILES.get(student_id.upper())
+    profile = _get_profile(student_id)
     attended = profile["classes_attended"] if profile else 0
     held = profile["classes_held"] if profile else 0
     minimum = profile["attendance_minimum"] if profile else 75
@@ -107,7 +113,7 @@ def _attendance_calculation(student_id: str, question: str) -> dict:
         attended, held = int(counts.group(1)), int(counts.group(2))
     elif profile is None:
         return _tool_result(
-            "Only the synthetic STU-001 profile is available in this demo. You can also provide attended and held class counts, such as ‘36 out of 50’.",
+            f"No synthetic profile was found for {student_id}. You can add a record or provide attended and held class counts, such as ‘36 out of 50’.",
             "rule:attendance-v1",
             "Demo attendance calculation",
             "Attendance is classes attended divided by classes held; the demo minimum is 75%.",

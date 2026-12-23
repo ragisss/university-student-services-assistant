@@ -1,6 +1,6 @@
 """Shared API contract for the student assistant."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class ChatRequest(BaseModel):
@@ -55,8 +55,13 @@ class EvaluationResponse(BaseModel):
 
 class SyntheticDataRequest(BaseModel):
     document_id: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
-    title: str = Field(min_length=1, max_length=120, strip_whitespace=True)
-    content: str = Field(min_length=20, max_length=20000, strip_whitespace=True)
+    title: str = Field(min_length=1, max_length=120)
+    content: str = Field(min_length=20, max_length=20000)
+
+    @field_validator("title", "content", mode="before")
+    @classmethod
+    def trim_synthetic_text(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
 
 class SyntheticDataResponse(BaseModel):
@@ -64,3 +69,30 @@ class SyntheticDataResponse(BaseModel):
     source: str
     chunks_indexed: int
     message: str
+
+
+class StudentRecordRequest(BaseModel):
+    student_id: str = Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9-]+$")
+    leave_days_available: int = Field(ge=0, le=60)
+    classes_attended: int = Field(ge=0, le=10000)
+    classes_held: int = Field(gt=0, le=10000)
+    attendance_minimum: int = Field(ge=1, le=100)
+
+    @field_validator("student_id", mode="before")
+    @classmethod
+    def trim_student_id(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def attendance_cannot_exceed_classes_held(self):
+        if self.classes_attended > self.classes_held:
+            raise ValueError("classes_attended cannot exceed classes_held")
+        return self
+
+
+class StudentRecordResponse(BaseModel):
+    student_id: str
+    leave_days_available: int
+    classes_attended: int
+    classes_held: int
+    attendance_minimum: int

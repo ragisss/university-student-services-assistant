@@ -8,6 +8,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from .evaluation import run_retrieval_evaluation
+from .database import add_student_profile
 from .ingestion import MAX_UPLOAD_BYTES, ingest_policy_document
 from .rag import policy_retriever
 from .schemas import (
@@ -16,6 +17,8 @@ from .schemas import (
     EvaluationResponse,
     HealthResponse,
     IngestResponse,
+    StudentRecordRequest,
+    StudentRecordResponse,
     SyntheticDataRequest,
     SyntheticDataResponse,
 )
@@ -114,6 +117,22 @@ def add_synthetic_data(request: SyntheticDataRequest) -> SyntheticDataResponse:
         chunks_indexed=chunks_indexed,
         message="Synthetic document indexed; reusing its ID replaces its previous chunks.",
     )
+
+
+@app.post("/api/students", response_model=StudentRecordResponse, status_code=201, tags=["students"])
+def create_student_record(request: StudentRecordRequest) -> StudentRecordResponse:
+    """Create a synthetic student profile for deterministic service tools."""
+    try:
+        profile = add_student_profile(request.model_dump())
+        return StudentRecordResponse(**profile)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Student profile creation failed")
+        raise HTTPException(
+            status_code=503,
+            detail="Could not save the student profile to SQLite.",
+        ) from exc
 
 
 @app.post("/api/evaluation/run", response_model=EvaluationResponse, tags=["evaluation"])
