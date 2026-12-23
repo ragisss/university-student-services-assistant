@@ -27,3 +27,27 @@ class HealthResponse(BaseModel):
     status: str
     ollama_model: str
     ollama_available: bool
+
+
+class IngestResponse(BaseModel):
+    filename: str
+    chunks_indexed: int
+    message: str
+
+
+class EvaluationResult(BaseModel):
+    question: str
+    expected_source: str
+    retrieved_sources: list[str]
+    top1_match: bool
+    top_k_match: bool
+
+
+class EvaluationResponse(BaseModel):
+    total_questions: int
+    top_k: int
+    top1_hits: int
+    top1_accuracy: float
+    top_k_hits: int
+    recall_at_k: float
+    results: list[EvaluationResult]

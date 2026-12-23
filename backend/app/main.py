@@ -1,8 +1,22 @@
 """FastAPI entry point for the student services assistant."""
 
-from fastapi import FastAPI
+import logging
+import os
 
-from .schemas import ChatRequest, ChatResponse, HealthResponse
+import requests
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+
+from .evaluation import run_retrieval_evaluation
+from .ingestion import MAX_UPLOAD_BYTES, ingest_policy_document
+from .schemas import (
+    ChatRequest,
+    ChatResponse,
+    EvaluationResponse,
+    HealthResponse,
+    IngestResponse,
+)
+from .workflow import answer_question
 
 
 app = FastAPI(
@@ -10,28 +24,79 @@ app = FastAPI(
     description="Hackathon MVP API for policy answers with citations and student service tools.",
     version="0.1.0",
 )
+logger = logging.getLogger(__name__)
+
+origins = [
+    origin.strip()
+    for origin in os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").split(",")
+    if origin.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
 
 
 @app.get("/api/health", response_model=HealthResponse, tags=["system"])
 def health() -> HealthResponse:
-    """Report API readiness. Ollama is connected in a later project step."""
+    """Report API readiness and whether the configured Ollama server responds."""
+    base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
+    model_name = os.getenv("OLLAMA_MODEL", "llama3.2:1b")
+    ollama_available = False
+    try:
+        ollama_available = requests.get(f"{base_url}/api/tags", timeout=2).ok
+    except requests.RequestException:
+        pass
     return HealthResponse(
         status="ok",
-        ollama_model="not-configured",
-        ollama_available=False,
+        ollama_model=model_name,
+        ollama_available=ollama_available,
     )
 
 
 @app.post("/api/chat", response_model=ChatResponse, tags=["assistant"])
 def chat(request: ChatRequest) -> ChatResponse:
-    """Temporary contract endpoint; RAG and deterministic tools come next."""
-    return ChatResponse(
-        answer=(
-            "The API received your question. Policy search and student-service "
-            "rules will be connected in the next steps."
-        ),
-        route="setup",
-        citations=[],
-        model="not-configured",
-        fallback=True,
-    )
+    """Run one question through the deterministic tools and policy workflow."""
+    try:
+        return ChatResponse(**answer_question(request.message, request.student_id))
+    except Exception as exc:
+        logger.exception("Assistant workflow failed")
+        raise HTTPException(
+            status_code=503,
+            detail="Assistant is temporarily unavailable. Check the RAG model and service configuration.",
+        ) from exc
+
+
+@app.post("/api/ingest", response_model=IngestResponse, tags=["policies"])
+async def ingest(file: UploadFile = File(...)) -> IngestResponse:
+    """Index a supported policy upload for future cited answers."""
+    try:
+        payload = await file.read(MAX_UPLOAD_BYTES + 1)
+        result = ingest_policy_document(file.filename or "policy.txt", payload)
+        return IngestResponse(**result)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Policy ingestion failed")
+        raise HTTPException(
+            status_code=503,
+            detail="Could not index the policy document. Check the embedding model and Chroma storage.",
+        ) from exc
+    finally:
+        await file.close()
+
+
+@app.post("/api/evaluation/run", response_model=EvaluationResponse, tags=["evaluation"])
+def evaluate_retrieval() -> EvaluationResponse:
+    """Run the bundled 20-question source retrieval evaluation."""
+    try:
+        return EvaluationResponse(**run_retrieval_evaluation())
+    except Exception as exc:
+        logger.exception("Retrieval evaluation failed")
+        raise HTTPException(
+            status_code=503,
+            detail="Evaluation is temporarily unavailable. Check the RAG dependencies and index.",
+        ) from exc
