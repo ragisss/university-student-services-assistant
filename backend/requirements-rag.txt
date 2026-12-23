@@ -1,0 +1,3 @@
+# Install alongside requirements.txt: pip install -r requirements.txt -r requirements-rag.txt
+chromadb>=0.5,<2.0
+sentence-transformers>=3.0,<6.0
