@@ -9,12 +9,15 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .evaluation import run_retrieval_evaluation
 from .ingestion import MAX_UPLOAD_BYTES, ingest_policy_document
+from .rag import policy_retriever
 from .schemas import (
     ChatRequest,
     ChatResponse,
     EvaluationResponse,
     HealthResponse,
     IngestResponse,
+    SyntheticDataRequest,
+    SyntheticDataResponse,
 )
 from .workflow import answer_question
 
@@ -87,6 +90,30 @@ async def ingest(file: UploadFile = File(...)) -> IngestResponse:
         ) from exc
     finally:
         await file.close()
+
+
+@app.post("/api/synthetic-data", response_model=SyntheticDataResponse, tags=["policies"])
+def add_synthetic_data(request: SyntheticDataRequest) -> SyntheticDataResponse:
+    """Embed and store one synthetic text record in the persistent Chroma index."""
+    source = f"synthetic_{request.document_id}.md"
+    try:
+        chunks_indexed = policy_retriever.add_document(
+            source=source,
+            title=request.title,
+            text=request.content,
+        )
+    except Exception as exc:
+        logger.exception("Synthetic data indexing failed")
+        raise HTTPException(
+            status_code=503,
+            detail="Could not index synthetic data. Check the embedding model and Chroma storage.",
+        ) from exc
+    return SyntheticDataResponse(
+        document_id=request.document_id,
+        source=source,
+        chunks_indexed=chunks_indexed,
+        message="Synthetic document indexed; reusing its ID replaces its previous chunks.",
+    )
 
 
 @app.post("/api/evaluation/run", response_model=EvaluationResponse, tags=["evaluation"])

@@ -51,3 +51,16 @@ class EvaluationResponse(BaseModel):
     top_k_hits: int
     recall_at_k: float
     results: list[EvaluationResult]
+
+
+class SyntheticDataRequest(BaseModel):
+    document_id: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    title: str = Field(min_length=1, max_length=120, strip_whitespace=True)
+    content: str = Field(min_length=20, max_length=20000, strip_whitespace=True)
+
+
+class SyntheticDataResponse(BaseModel):
+    document_id: str
+    source: str
+    chunks_indexed: int
+    message: str
