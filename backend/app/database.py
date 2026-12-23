@@ -1,5 +1,6 @@
 """SQLite persistence for synthetic student service profiles."""
 
+import json
 import os
 import sqlite3
 from pathlib import Path
@@ -22,6 +23,17 @@ def _ensure_database() -> Path:
                 attendance_minimum INTEGER NOT NULL CHECK (attendance_minimum BETWEEN 1 AND 100),
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 CHECK (classes_attended <= classes_held)
+            )"""
+        )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                student_id TEXT NOT NULL,
+                question TEXT NOT NULL,
+                route TEXT NOT NULL,
+                answer TEXT NOT NULL,
+                citations_json TEXT NOT NULL
             )"""
         )
     return path
@@ -63,3 +75,27 @@ def get_student_profile(student_id: str) -> dict | None:
             (student_id.strip().upper(),),
         ).fetchone()
     return dict(row) if row else None
+
+
+def record_interaction(
+    student_id: str,
+    question: str,
+    route: str,
+    answer: str,
+    citations: list[dict],
+) -> None:
+    """Persist a minimal audit row for one assistant response."""
+    path = _ensure_database()
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            """INSERT INTO audit_logs
+               (student_id, question, route, answer, citations_json)
+               VALUES (?, ?, ?, ?, ?)""",
+            (
+                student_id.strip().upper(),
+                question,
+                route,
+                answer,
+                json.dumps(citations, ensure_ascii=False),
+            ),
+        )

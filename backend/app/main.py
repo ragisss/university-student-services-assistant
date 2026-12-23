@@ -8,7 +8,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from .evaluation import run_retrieval_evaluation
-from .database import add_student_profile
+from .database import add_student_profile, record_interaction
 from .ingestion import MAX_UPLOAD_BYTES, ingest_policy_document
 from .rag import policy_retriever
 from .schemas import (
@@ -67,7 +67,15 @@ def health() -> HealthResponse:
 def chat(request: ChatRequest) -> ChatResponse:
     """Run one question through the deterministic tools and policy workflow."""
     try:
-        return ChatResponse(**answer_question(request.message, request.student_id))
+        result = answer_question(request.message, request.student_id)
+        record_interaction(
+            student_id=request.student_id,
+            question=request.message,
+            route=result.get("route", "unknown"),
+            answer=result.get("answer", ""),
+            citations=result.get("citations", []),
+        )
+        return ChatResponse(**result)
     except Exception as exc:
         logger.exception("Assistant workflow failed")
         raise HTTPException(
